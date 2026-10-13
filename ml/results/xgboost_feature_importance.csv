@@ -1,0 +1,55 @@
+Feature,Importance
+DayOfWeek,0.00048016905
+Festival_Period,0.0013679321
+Inventory Level,0.0015386175
+Competitive Price Difference,0.0018790293
+Year,0.0019277335
+Seasonality_Autumn,0.0020348644
+Seasonality_Spring,0.004886861
+Effective Price,0.005165235
+Product ID_P0020,0.00603339
+Month,0.0062366826
+Product ID_P0005,0.006679427
+Product ID_P0017,0.0071557327
+Competitor Pricing,0.0077120927
+Store ID_S001,0.007901597
+Product ID_P0012,0.00791169
+Product ID_P0011,0.007947276
+Product ID_P0010,0.008085205
+Product ID_P0015,0.008449846
+Store ID_S003,0.008592199
+Product ID_P0009,0.008671017
+Product ID_P0001,0.008884675
+Product ID_P0008,0.009402169
+Product ID_P0016,0.00966658
+Store ID_S002,0.009807284
+Region_East,0.0101021
+Weather Condition_Snowy,0.0102275945
+Region_South,0.010251233
+Product ID_P0018,0.010460311
+Product ID_P0019,0.010978215
+Discount,0.0111132
+Product ID_P0007,0.01120358
+Product ID_P0003,0.011403973
+Product ID_P0004,0.011641899
+Product ID_P0014,0.011706992
+Region_North,0.01196748
+Store ID_S004,0.012197575
+Product ID_P0002,0.012778816
+Product ID_P0013,0.012821145
+Product ID_P0006,0.012862269
+Price,0.013440901
+Store ID_S005,0.014398943
+Seasonality_Winter,0.015083342
+Weather Condition_Rainy,0.016927993
+Weather Condition_Cloudy,0.017737094
+Region_West,0.01780119
+Category_Toys,0.024183284
+Weather Condition_Sunny,0.026597988
+Category_Electronics,0.028998477
+Seasonality_Summer,0.04367359
+Category_Furniture,0.055135496
+Category_Clothing,0.070236124
+Epidemic,0.088831976
+Category_Groceries,0.12256352
+Promotion,0.12425648

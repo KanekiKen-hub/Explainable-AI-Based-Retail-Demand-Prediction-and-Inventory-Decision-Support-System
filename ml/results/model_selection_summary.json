@@ -1,0 +1,16 @@
+{
+  "successfully_evaluated_models": [
+    "Decision Tree",
+    "Linear Regression",
+    "Random Forest",
+    "XGBoost"
+  ],
+  "best_model_by_r2": {
+    "name": "Random Forest",
+    "MAE": 11.451263815789476,
+    "RMSE": 17.29281414922283,
+    "R2": 0.8461422224763782
+  },
+  "production_model": "Random Forest",
+  "note": "Random Forest is the deployed production model and has the strongest measured test performance among the successfully evaluated models. XGBoost remains an evaluated comparison model."
+}

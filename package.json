@@ -1,0 +1,15 @@
+{
+  "name": "retail-demand-prediction-system",
+  "version": "1.0.0",
+  "description": "Explainable AI-Based Retail Demand Prediction & Inventory Decision Support System",
+  "private": true,
+  "scripts": {
+    "train:ml": "python ml/train.py",
+    "start:ml": "uvicorn ml.app:app --host 127.0.0.1 --port 8000",
+    "dev:backend": "npm --prefix backend run start:dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "start:backend": "npm --prefix backend run start",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "dev": "node -e \"const { spawn } = require('child_process'); spawn('npm', ['--prefix', 'backend', 'run', 'start'], { stdio: 'inherit', shell: true }); spawn('npm', ['--prefix', 'frontend', 'run', 'dev'], { stdio: 'inherit', shell: true });\""
+  }
+}

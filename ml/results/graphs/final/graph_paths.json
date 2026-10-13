@@ -1,0 +1,26 @@
+{
+  "Linear Regression": {
+    "g1": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\linear_regression_actual_vs_predicted.png",
+    "g2": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\linear_regression_residuals_vs_predicted.png",
+    "g3": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\linear_regression_residual_distribution.png",
+    "g4": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\linear_regression_over_time.png"
+  },
+  "Decision Tree": {
+    "g1": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\decision_tree_actual_vs_predicted.png",
+    "g2": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\decision_tree_residuals_vs_predicted.png",
+    "g3": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\decision_tree_residual_distribution.png",
+    "g4": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\decision_tree_over_time.png"
+  },
+  "Random Forest": {
+    "g1": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\random_forest_actual_vs_predicted.png",
+    "g2": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\random_forest_residuals_vs_predicted.png",
+    "g3": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\random_forest_residual_distribution.png",
+    "g4": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\random_forest_over_time.png"
+  },
+  "XGBoost": {
+    "g1": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\xgboost_actual_vs_predicted.png",
+    "g2": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\xgboost_residuals_vs_predicted.png",
+    "g3": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\xgboost_residual_distribution.png",
+    "g4": "c:\\Users\\Premlatha P\\OneDrive\\Desktop\\Additional Project\\ml\\results\\graphs\\final\\xgboost_over_time.png"
+  }
+}
