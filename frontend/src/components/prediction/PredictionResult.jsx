@@ -31,6 +31,8 @@ export default function PredictionResult({ result }) {
     inventoryStatus,
     effectivePrice,
     competitivePriceDiff,
+    safetyStockMethod,
+    safetyStockAssumption,
   } = result;
 
   return (
@@ -41,7 +43,7 @@ export default function PredictionResult({ result }) {
             Forecast & Decision Output
           </h3>
           <span style={{ fontSize: '12px', color: '#64748b' }}>
-            Decision engine evaluated with target safety stock of {safetyStock} units
+            Decision engine uses {safetyStock} units of safety stock
           </span>
         </div>
         <StatusBadge status={inventoryStatus} />
@@ -69,6 +71,12 @@ export default function PredictionResult({ result }) {
       </div>
 
       {/* Inventory Order Recommendation Box */}
+      {safetyStockMethod && (
+        <div style={{ marginBottom: '12px', fontSize: '12px', color: '#64748b' }}>
+          Safety stock source:
+          {' '}{safetyStockAssumption}
+        </div>
+      )}
       <div className="result-order-box">
         <div>
           <div style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', color: '#0d9488', letterSpacing: '0.05em' }}>
@@ -84,7 +92,9 @@ export default function PredictionResult({ result }) {
         </div>
         <div style={{ textAlign: 'right', fontSize: '12px', color: '#64748b' }}>
           Formula:<br />
-          <code>max(0, Demand + Buffer - Stock)</code>
+          <code>ceil(max(0, Raw Demand + Raw Buffer - Stock))</code>
+          <br />
+          <span>Raw fractional values are used; only the order quantity is rounded up.</span>
         </div>
       </div>
 
@@ -104,22 +114,46 @@ export default function PredictionResult({ result }) {
         </div>
       </div>
 
-      <Link
-        to="/explainability"
-        state={{ prediction: result }}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '8px',
-          marginTop: '16px',
-          color: '#1d4ed8',
-          fontSize: '13px',
-          fontWeight: 700,
-          textDecoration: 'none',
-        }}
-      >
-        View this prediction’s SHAP explanation →
-      </Link>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'center', marginTop: '16px' }}>
+        <Link
+          to={
+            result.predictionId
+              ? `/explainability?predictionId=${encodeURIComponent(result.predictionId)}`
+              : '/explainability'
+          }
+          state={{ prediction: result }}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: '#1d4ed8',
+            fontSize: '13px',
+            fontWeight: 700,
+            textDecoration: 'none',
+          }}
+        >
+          View this prediction’s SHAP explanation →
+        </Link>
+        {result.predictionId && (
+          <Link
+            to={`/purchase-orders/new?predictionId=${encodeURIComponent(result.predictionId)}`}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '7px 14px',
+              borderRadius: '8px',
+              background: '#0d9488',
+              color: '#ffffff',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              textDecoration: 'none',
+            }}
+          >
+            Create Purchase Order →
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

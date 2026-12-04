@@ -1,0 +1,72 @@
+{
+  "source": "retail_demand_ml_ready.csv",
+  "splitMethod": "first 80% of unique chronological dates; no random split",
+  "trainingRows": 60800,
+  "trainingDates": 608,
+  "trainingStartDate": "2022-01-01",
+  "trainingEndDate": "2023-08-31",
+  "dateRange": {
+    "min": "2022-01-01",
+    "max": "2023-08-31"
+  },
+  "numericBounds": {
+    "price": {
+      "min": 4.74,
+      "max": 228.03,
+      "warningLow": 9.16,
+      "warningHigh": 167.35060000000013
+    },
+    "competitorPricing": {
+      "min": 4.29,
+      "max": 261.22,
+      "warningLow": 9.2698,
+      "warningHigh": 175.07020000000003
+    },
+    "discount": {
+      "min": 0.0,
+      "max": 25.0,
+      "warningLow": 0.0,
+      "warningHigh": 25.0
+    },
+    "inventoryLevel": {
+      "min": 0.0,
+      "max": 2267.0,
+      "warningLow": 25.0,
+      "warningHigh": 1069.0
+    },
+    "year": {
+      "min": 2022.0,
+      "max": 2023.0,
+      "warningLow": 2022.0,
+      "warningHigh": 2023.0
+    },
+    "month": {
+      "min": 1.0,
+      "max": 12.0,
+      "warningLow": 1.0,
+      "warningHigh": 12.0
+    },
+    "dayOfWeek": {
+      "min": 0.0,
+      "max": 6.0,
+      "warningLow": 0.0,
+      "warningHigh": 6.0
+    },
+    "effectivePrice": {
+      "min": 3.792,
+      "max": 228.03,
+      "warningLow": 8.01999,
+      "warningHigh": 158.88010000000003
+    },
+    "competitivePriceDifference": {
+      "min": -77.995,
+      "max": 33.09,
+      "warningLow": -40.48505,
+      "warningHigh": 13.71
+    }
+  },
+  "boundaryMeaning": {
+    "hard": "Inclusive observed minimum and maximum from training rows only.",
+    "warning": "The 1st and 99th training percentiles are advisory only; they do not reject or alter inputs."
+  }
+}

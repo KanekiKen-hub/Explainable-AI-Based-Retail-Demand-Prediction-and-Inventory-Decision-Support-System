@@ -1,34 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
-const TYPE_LABELS = {
-  FLAGSHIP:    { label: 'Flagship',    color: '#2563eb', bg: '#eff6ff' },
-  MALL:        { label: 'Mall',        color: '#0d9488', bg: '#f0fdfa' },
-  OUTLET:      { label: 'Outlet',      color: '#8b5cf6', bg: '#f5f3ff' },
-  HYPERMARKET: { label: 'Hypermarket', color: '#f59e0b', bg: '#fffbeb' },
-  BUSINESS:    { label: 'Business',    color: '#64748b', bg: '#f1f5f9' },
-};
-
-const STATUS_LABELS = {
-  PEAK:         { label: 'Peak Period',  color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' },
-  NORMAL:       { label: 'Normal',       color: '#10b981', bg: '#ecfdf5', border: '#6ee7b7' },
-  BELOW_TARGET: { label: 'Below Target', color: '#ef4444', bg: '#fef2f2', border: '#fca5a5' },
-};
-
-const PRODUCT_STATUS = {
-  HIGH_VELOCITY: { label: 'High Velocity', color: '#10b981', bg: '#ecfdf5', border: '#6ee7b7' },
-  NORMAL:        { label: 'Normal',        color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' },
-  SLOW_MOVING:   { label: 'Slow Moving',   color: '#64748b', bg: '#f1f5f9', border: '#cbd5e1' },
-};
-
 const CATEGORY_COLORS = {
   Electronics: '#2563eb',
-  Clothing:    '#8b5cf6',
-  Groceries:   '#10b981',
-  Toys:        '#f59e0b',
-  Furniture:   '#0d9488',
+  Clothing: '#8b5cf6',
+  Groceries: '#10b981',
+  Toys: '#f59e0b',
+  Furniture: '#0d9488',
 };
 
 const CATEGORIES = ['All', 'Electronics', 'Clothing', 'Groceries', 'Toys', 'Furniture'];
@@ -50,35 +30,46 @@ export default function StoreDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [store, setStore] = useState(null);
-  const [products, setProducts] = useState([]);
+  const [inventories, setInventories] = useState([]);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [catFilter, setCatFilter] = useState('All');
   const [productSearch, setProductSearch] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const retryLoad = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setReloadTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      setError(null);
-
-      // Load store (fallback: find in list)
-      let storeRes = await api.getStores();
-      if (storeRes.success) {
-        const found = storeRes.data.find(s => s.id === id);
-        if (found) setStore(found);
-        else setError('Store not found.');
-      } else {
-        setError('Could not load store data.');
+    let cancelled = false;
+    async function fetchStoreDetail() {
+      const storeRes = await api.getStoreById(id);
+      if (cancelled) return;
+      if (!storeRes.success || !storeRes.data) {
+        setError(storeRes.error || 'Store not found.');
+        setLoading(false);
+        return;
       }
+      setStore(storeRes.data);
 
-      // Load all products (every store carries all products)
-      const prodRes = await api.getProducts();
-      if (prodRes.success) setProducts(prodRes.data);
-
+      const [invRes, histRes] = await Promise.all([
+        api.getInventoryByStore(id),
+        api.getPredictionHistory({ storeId: id, limit: 10 }),
+      ]);
+      if (cancelled) return;
+      setInventories(invRes.success && Array.isArray(invRes.data) ? invRes.data : []);
+      setHistory(histRes.success ? histRes.data?.items || [] : []);
       setLoading(false);
     }
-    loadData();
-  }, [id]);
+    fetchStoreDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [id, reloadTick]);
 
   if (loading) return <LoadingSpinner message={`Loading store ${id}...`} />;
 
@@ -86,216 +77,224 @@ export default function StoreDetail() {
     return (
       <div className="page-container">
         <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '24px', marginTop: '24px' }}>
-          <div style={{ fontWeight: 700, color: '#b91c1c' }}>Store Not Found</div>
-          <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>No store with ID <code>{id}</code> exists.</div>
-          <Link to="/stores" style={{ display: 'inline-block', marginTop: '14px', color: '#2563eb', fontWeight: 600, fontSize: '13px' }}>Back to Stores</Link>
+          <div style={{ fontWeight: 700, color: '#b91c1c' }}>Store Unavailable</div>
+          <div style={{ fontSize: '13px', color: '#64748b', marginTop: '4px' }}>{error || `No store with ID ${id} exists.`}</div>
+          <div style={{ display: 'flex', gap: '12px', marginTop: '14px', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={retryLoad}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '6px',
+                border: '1px solid #fca5a5',
+                background: '#ffffff',
+                color: '#b91c1c',
+                fontWeight: 600,
+                fontSize: '13px',
+                cursor: 'pointer',
+              }}
+            >
+              Retry
+            </button>
+            <Link to="/stores" style={{ color: '#2563eb', fontWeight: 600, fontSize: '13px' }}>
+              Back to Stores
+            </Link>
+          </div>
         </div>
       </div>
     );
   }
 
-  const ty  = TYPE_LABELS[store.type]   || TYPE_LABELS.BUSINESS;
-  const st  = STATUS_LABELS[store.status] || STATUS_LABELS.NORMAL;
-  const typeColor = ty.color;
-
-  const filteredProducts = products.filter(p => {
-    const matchCat    = catFilter === 'All' || p.category === catFilter;
-    const matchSearch = productSearch === '' ||
-      p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
-      p.id.toLowerCase().includes(productSearch.toLowerCase());
+  const filteredInventories = inventories.filter((inv) => {
+    const category = inv.product?.category || '';
+    const name = inv.product?.name || '';
+    const matchCat = catFilter === 'All' || category === catFilter;
+    const matchSearch =
+      productSearch === '' ||
+      name.toLowerCase().includes(productSearch.toLowerCase()) ||
+      inv.productId.toLowerCase().includes(productSearch.toLowerCase());
     return matchCat && matchSearch;
   });
 
-  const fulfillmentColor =
-    store.stockFulfillmentRate >= 90 ? '#10b981' :
-    store.stockFulfillmentRate >= 80 ? '#f59e0b' : '#ef4444';
+  const totalUnits = inventories.reduce((sum, inv) => sum + Number(inv.currentStock || 0), 0);
+  const belowReorderCount = inventories.filter(
+    (inv) => inv.reorderLevel !== null && inv.reorderLevel !== undefined && inv.currentStock <= inv.reorderLevel,
+  ).length;
+  const isActive = store.active !== false;
 
   return (
     <div className="page-container">
-
       {/* Breadcrumb */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px', fontSize: '13px', color: '#94a3b8' }}>
         <Link to="/stores" style={{ color: '#2563eb', textDecoration: 'none', fontWeight: 600 }}>Stores</Link>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6"/></svg>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6" /></svg>
         <span style={{ color: '#475569', fontWeight: 500 }}>{store.name}</span>
       </div>
 
       {/* Hero Header */}
-      <div style={{
-        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        borderRadius: '14px', padding: '28px 32px', marginBottom: '24px',
-        border: '1px solid #334155', position: 'relative', overflow: 'hidden',
-      }}>
-        <div style={{ position: 'absolute', top: '-40%', right: '-5%', width: '260px', height: '260px', background: `radial-gradient(circle, ${typeColor}30 0%, transparent 70%)`, borderRadius: '50%', pointerEvents: 'none' }} />
+      <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', borderRadius: '14px', padding: '28px 32px', marginBottom: '24px', border: '1px solid #334155', position: 'relative', overflow: 'hidden' }}>
         <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '20px', background: `${typeColor}25`, color: typeColor, border: `1px solid ${typeColor}40` }}>{ty.label}</span>
-              <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '20px', background: '#ffffff18', color: st.color, border: `1px solid ${st.border}50` }}>{st.label}</span>
-              <span style={{ fontSize: '11px', padding: '3px 10px', borderRadius: '20px', background: '#ffffff10', color: '#94a3b8' }}>{store.region} Region</span>
+              <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '20px', background: '#2563eb25', color: '#60a5fa', border: '1px solid #2563eb40' }}>
+                {store.region} Region
+              </span>
+              <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '20px', background: '#ffffff18', color: isActive ? '#34d399' : '#94a3b8', border: '1px solid rgba(255,255,255,0.2)' }}>
+                {isActive ? 'Active' : 'Inactive'}
+              </span>
             </div>
             <h2 style={{ fontSize: '22px', fontWeight: 800, color: '#f8fafc', margin: 0, letterSpacing: '-0.02em' }}>{store.name}</h2>
-            <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
+            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
               <span style={{ fontFamily: 'var(--font-mono)' }}>{store.id}</span>
-              <span style={{ margin: '0 8px' }}>·</span>
-              {store.city}
+              {store.location || store.city ? ` · ${store.location || store.city}` : ''}
             </div>
           </div>
-          <button onClick={() => navigate('/stores')} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', border: '1px solid #334155', background: 'rgba(255,255,255,0.06)', color: '#94a3b8', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 18-6-6 6-6"/></svg>
+          <button
+            onClick={() => navigate('/stores')}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', border: '1px solid #334155', background: 'rgba(255,255,255,0.06)', color: '#94a3b8', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m15 18-6-6 6-6" /></svg>
             Back
           </button>
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '14px', marginBottom: '24px' }}>
-        <StatCard label="Avg Daily Demand" value={store.avgDailyDemand} unit="units / day" color="#2563eb"
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/></svg>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '14px', marginBottom: '24px' }}>
+        <StatCard
+          label="Configured SKUs"
+          value={inventories.length}
+          unit="inventory pairs in DB"
+          color="#2563eb"
+          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></svg>}
         />
-        <StatCard label="Avg Inventory" value={store.avgInventory} unit="units on hand" color="#0d9488"
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>}
+        <StatCard
+          label="Total Units On Hand"
+          value={totalUnits.toLocaleString()}
+          unit="persisted stock units"
+          color="#0d9488"
+          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" /></svg>}
         />
-        <StatCard label="Fulfillment Rate" value={`${store.stockFulfillmentRate}%`} unit="stock availability" color={fulfillmentColor}
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>}
+        <StatCard
+          label="Below Reorder Level"
+          value={belowReorderCount}
+          unit="configured thresholds"
+          color={belowReorderCount > 0 ? '#ef4444' : '#10b981'}
+          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></svg>}
         />
-        <StatCard label="Active SKUs" value={`${store.activeSkus} / ${store.totalProducts}`} unit="products active" color="#8b5cf6"
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>}
-        />
-        <StatCard label="Reorder Alerts" value={store.reorderAlerts} unit={store.reorderAlerts > 0 ? 'need attention' : 'all clear'} color={store.reorderAlerts > 0 ? '#ef4444' : '#10b981'}
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>}
-        />
-        <StatCard label="Promo Coverage" value={`${store.promotionCoverage}%`} unit="on promotion" color="#f59e0b"
-          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>}
+        <StatCard
+          label="Recent Forecasts"
+          value={history.length}
+          unit="persisted predictions"
+          color="#8b5cf6"
+          icon={<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /></svg>}
         />
       </div>
 
-      {/* Fulfillment bar */}
-      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px 24px', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a' }}>Stock Fulfillment Rate</div>
-          <div style={{ fontSize: '20px', fontWeight: 800, color: fulfillmentColor }}>{store.stockFulfillmentRate}%</div>
-        </div>
-        <div style={{ height: '10px', background: '#f1f5f9', borderRadius: '6px', overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${store.stockFulfillmentRate}%`, background: fulfillmentColor, borderRadius: '6px', transition: 'width 0.6s ease' }} />
-        </div>
-        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>
-          {store.stockFulfillmentRate >= 90 ? '✓ Excellent — stock levels meeting demand' :
-           store.stockFulfillmentRate >= 80 ? '⚠ Moderate — some SKUs running low' :
-           '✗ Low — immediate reorder recommended'}
-          {' · '}Region demand share: <strong style={{ color: '#2563eb' }}>{store.regionDemandShare}%</strong>
-        </div>
-      </div>
-
-      {/* Products Section */}
-      <div>
+      {/* Configured Inventory at this Store */}
+      <div style={{ marginBottom: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{ width: '4px', height: '18px', background: '#2563eb', borderRadius: '2px' }} />
-            <span style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>Products at this Store</span>
-            <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 500 }}>{filteredProducts.length} of {products.length} SKUs</span>
+            <span style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>Configured Inventory at this Store</span>
+            <span style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 500 }}>{filteredInventories.length} of {inventories.length} items</span>
           </div>
-          {/* Search */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '7px 12px', width: '200px' }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
             <input
               type="text"
               placeholder="Search products..."
               value={productSearch}
-              onChange={e => setProductSearch(e.target.value)}
+              onChange={(e) => setProductSearch(e.target.value)}
               style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '13px', color: '#0f172a', width: '100%' }}
             />
           </div>
         </div>
 
-        {/* Category Filter Pills */}
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '14px' }}>
-          {CATEGORIES.map(cat => (
+          {CATEGORIES.map((cat) => (
             <button
               key={cat}
               onClick={() => setCatFilter(cat)}
               style={{
-                padding: '5px 13px', borderRadius: '20px', border: '1px solid',
+                padding: '5px 13px',
+                borderRadius: '20px',
+                border: '1px solid',
                 borderColor: catFilter === cat ? '#2563eb' : '#e2e8f0',
                 backgroundColor: catFilter === cat ? '#eff6ff' : '#ffffff',
                 color: catFilter === cat ? '#1d4ed8' : '#64748b',
                 fontWeight: catFilter === cat ? 700 : 500,
-                fontSize: '12px', cursor: 'pointer',
+                fontSize: '12px',
+                cursor: 'pointer',
               }}
             >
               {cat}
               {cat !== 'All' && (
                 <span style={{ marginLeft: '4px', opacity: 0.7 }}>
-                  ({products.filter(p => p.category === cat).length})
+                  ({inventories.filter((inv) => inv.product?.category === cat).length})
                 </span>
               )}
             </button>
           ))}
         </div>
 
-        {/* Products Table */}
         <div className="table-container">
           <table className="custom-table">
             <thead>
               <tr>
                 <th>Product</th>
                 <th>Category</th>
-                <th style={{ textAlign: 'right' }}>Avg Demand</th>
-                <th style={{ textAlign: 'right' }}>Avg Inventory</th>
-                <th style={{ textAlign: 'right' }}>Price</th>
-                <th style={{ textAlign: 'right' }}>Competitor</th>
-                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Current Stock</th>
+                <th style={{ textAlign: 'right' }}>Reorder Level</th>
+                <th style={{ textAlign: 'right' }}>Safety Stock</th>
+                <th>Last Updated</th>
               </tr>
             </thead>
             <tbody>
-              {filteredProducts.length === 0 ? (
+              {inventories.length === 0 ? (
                 <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                    No inventory records configured for this store yet.
+                  </td>
+                </tr>
+              ) : filteredInventories.length === 0 ? (
+                <tr>
+                  <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
                     No products match your filters.
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map(p => {
-                  const pst = PRODUCT_STATUS[p.status] || PRODUCT_STATUS.NORMAL;
-                  const catColor = CATEGORY_COLORS[p.category] || '#64748b';
-                  const priceDiff = p.defaultPrice - p.competitorPrice;
+                filteredInventories.map((inv) => {
+                  const category = inv.product?.category || '—';
+                  const catColor = CATEGORY_COLORS[category] || '#64748b';
                   return (
                     <tr
-                      key={p.id}
-                      onClick={() => navigate(`/products/${p.id}`)}
+                      key={inv.id}
+                      onClick={() => navigate(`/products/${inv.productId}`)}
                       style={{ cursor: 'pointer' }}
-                      onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
-                      onMouseLeave={e => e.currentTarget.style.background = ''}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                      onMouseLeave={(e) => (e.currentTarget.style.background = '')}
                     >
                       <td>
-                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '13px' }}>{p.name}</div>
-                        <div style={{ fontSize: '11px', color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>{p.id}</div>
+                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '13px' }}>{inv.product?.name || inv.productId}</div>
+                        <div style={{ fontSize: '11px', color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>{inv.productId}</div>
                       </td>
                       <td>
                         <span style={{ fontSize: '11px', fontWeight: 600, padding: '3px 8px', borderRadius: '4px', background: `${catColor}15`, color: catColor }}>
-                          {p.category}
+                          {category}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>{p.avgDemand}</span>
-                        <span style={{ fontSize: '11px', color: '#94a3b8', marginLeft: '3px' }}>u</span>
+                      <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>
+                        {inv.currentStock} u
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span style={{ fontFamily: 'var(--font-mono)', color: '#475569' }}>{p.avgInventory}</span>
-                        <span style={{ fontSize: '11px', color: '#94a3b8', marginLeft: '3px' }}>u</span>
+                      <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#475569' }}>
+                        {inv.reorderLevel ?? '—'}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>${Number(p.defaultPrice).toLocaleString()}</span>
+                      <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#475569' }}>
+                        {inv.safetyStock ?? '20 (fallback)'}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 600, color: priceDiff <= 0 ? '#10b981' : '#ef4444' }}>
-                          {priceDiff <= 0 ? `$${Math.abs(priceDiff).toFixed(2)} under` : `$${priceDiff.toFixed(2)} above`}
-                        </span>
-                      </td>
-                      <td>
-                        <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '4px', background: pst.bg, color: pst.color, border: `1px solid ${pst.border}` }}>
-                          {pst.label}
-                        </span>
+                      <td style={{ fontSize: '12px', color: '#64748b' }}>
+                        {new Date(inv.lastUpdatedAt).toLocaleString()}
                       </td>
                     </tr>
                   );
@@ -304,6 +303,59 @@ export default function StoreDetail() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Store Prediction History */}
+      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '22px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+        <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', marginBottom: '12px' }}>
+          Recent Forecasts at this Store
+        </div>
+        {history.length === 0 ? (
+          <div style={{ padding: '20px', textAlign: 'center', color: '#94a3b8', fontSize: '13px' }}>
+            No persisted forecasts recorded for this store yet.
+          </div>
+        ) : (
+          <div className="table-container">
+            <table className="custom-table">
+              <thead>
+                <tr>
+                  <th>Forecast Date</th>
+                  <th>Product</th>
+                  <th style={{ textAlign: 'right' }}>Predicted Demand</th>
+                  <th style={{ textAlign: 'right' }}>Stock</th>
+                  <th style={{ textAlign: 'right' }}>Recommended Order</th>
+                  <th style={{ textAlign: 'right' }}>Explainability</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((item) => (
+                  <tr key={item.id}>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px' }}>{String(item.forecastDate).slice(0, 10)}</td>
+                    <td>{item.product?.name || item.productId}</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{item.predictedDemand} u</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)' }}>{item.currentInventory} u</td>
+                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                      {item.recommendedOrderQty > 0 ? `+${item.recommendedOrderQty} u` : '0 u'}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <Link
+                        to={`/explainability?predictionId=${encodeURIComponent(item.id)}`}
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          color: item.hasExplanation ? '#6d28d9' : '#64748b',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        {item.hasExplanation ? 'View SHAP →' : 'Details →'}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

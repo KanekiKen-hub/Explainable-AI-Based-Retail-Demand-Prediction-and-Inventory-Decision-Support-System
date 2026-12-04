@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Product {
+  id             String      @id
+  name           String
+  category       String
+  description    String?
+  sku            String      @unique
+  unitPrice      Decimal     @db.Decimal(12, 2)
+  competitorPrice Decimal?   @db.Decimal(12, 2)
+  predictionPrice Decimal?   @db.Decimal(12, 3)
+  predictionCompetitorPrice Decimal? @db.Decimal(12, 3)
+  active         Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  inventories    Inventory[]
+  predictions    PredictionHistory[]
+  suppliers      ProductSupplier[]
+  purchaseOrderItems PurchaseOrderItem[]
+  goodsReceiptItems  GoodsReceiptItem[]
+
+  @@index([category])
+  @@index([active])
+}
+
+model Store {
+  id          String      @id
+  name        String
+  region      String
+  location    String?
+  active      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  inventories Inventory[]
+  predictions PredictionHistory[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([region])
+  @@index([active])
+}
+
+model Inventory {
+  id             String   @id @default(cuid())
+  productId      String
+  storeId        String
+  currentStock   Int
+  reorderLevel   Int?
+  safetyStock    Decimal? @db.Decimal(12, 2)
+  lastUpdatedAt  DateTime @updatedAt
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, storeId])
+  @@index([storeId])
+  @@index([productId])
+}
+
+model PredictionHistory {
+  id                    String   @id @default(cuid())
+  productId             String
+  storeId               String
+  forecastDate          DateTime
+  predictedDemand       Decimal  @db.Decimal(12, 4)
+  rawPredictedDemand    Decimal? @db.Decimal(12, 6)
+  currentInventory      Int
+  safetyStock           Decimal  @db.Decimal(12, 2)
+  safetyStockSource     String
+  recommendedOrderQty   Int
+  modelIdentifier       String
+  inputSnapshot         Json
+  explanationSnapshot   Json?
+  createdAt             DateTime @default(now())
+  product               Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  store                 Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  purchaseOrders        PurchaseOrder[]
+
+  @@index([productId, createdAt])
+  @@index([storeId, createdAt])
+  @@index([forecastDate])
+  @@index([createdAt])
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  APPROVED
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+model Supplier {
+  id             String            @id @default(cuid())
+  name           String
+  contactPerson  String?
+  email          String?
+  phone          String?
+  address        String?
+  leadTimeDays   Int?
+  active         Boolean           @default(true)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  products       ProductSupplier[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([active])
+  @@index([name])
+}
+
+model ProductSupplier {
+  id           String   @id @default(cuid())
+  productId    String
+  supplierId   String
+  supplierSku  String?
+  unitPrice    Decimal? @db.Decimal(12, 2)
+  leadTimeDays Int?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, supplierId])
+  @@index([productId])
+  @@index([supplierId])
+  @@index([active])
+}
+
+model PurchaseOrder {
+  id                   String              @id @default(cuid())
+  poNumber             String              @unique
+  supplierId           String
+  storeId              String
+  predictionId         String?
+  orderDate            DateTime            @default(now())
+  expectedDeliveryDate DateTime?
+  status               PurchaseOrderStatus @default(DRAFT)
+  totalAmount          Decimal             @default(0) @db.Decimal(14, 2)
+  notes                String?
+  predictionSnapshot   Json?
+  approvedAt           DateTime?
+  orderedAt            DateTime?
+  cancelledAt          DateTime?
+  receivedAt           DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  supplier             Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  store                Store               @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  prediction           PredictionHistory?  @relation(fields: [predictionId], references: [id], onDelete: Restrict)
+  items                PurchaseOrderItem[]
+  receipts             GoodsReceipt[]
+
+  @@index([supplierId])
+  @@index([storeId])
+  @@index([status])
+  @@index([predictionId])
+  @@index([createdAt])
+}
+
+model PurchaseOrderItem {
+  id                  String             @id @default(cuid())
+  purchaseOrderId     String
+  productId           String
+  recommendedQuantity Int?
+  orderedQuantity     Int
+  unitPrice           Decimal?           @db.Decimal(12, 2)
+  receivedQuantity    Int                @default(0)
+  lineTotal           Decimal            @default(0) @db.Decimal(14, 2)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  purchaseOrder       PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  product             Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  receiptItems        GoodsReceiptItem[]
+
+  @@unique([purchaseOrderId, productId])
+  @@index([purchaseOrderId])
+  @@index([productId])
+}
+
+model GoodsReceipt {
+  id              String             @id @default(cuid())
+  purchaseOrderId String
+  idempotencyKey  String?
+  receivedAt      DateTime           @default(now())
+  notes           String?
+  createdAt       DateTime           @default(now())
+  purchaseOrder   PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  items           GoodsReceiptItem[]
+
+  @@unique([purchaseOrderId, idempotencyKey])
+  @@index([purchaseOrderId, receivedAt])
+}
+
+model GoodsReceiptItem {
+  id                  String            @id @default(cuid())
+  goodsReceiptId      String
+  purchaseOrderItemId String
+  productId           String
+  quantityReceived    Int
+  previousStock       Int
+  newStock            Int
+  createdAt           DateTime          @default(now())
+  goodsReceipt        GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
+  purchaseOrderItem   PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Restrict)
+  product             Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([goodsReceiptId])
+  @@index([purchaseOrderItemId])
+  @@index([productId])
+}

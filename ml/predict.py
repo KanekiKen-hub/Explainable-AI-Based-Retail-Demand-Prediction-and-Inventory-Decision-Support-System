@@ -7,7 +7,7 @@ schema-aligned predictions.
 """
 
 import json
-from datetime import datetime
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -15,6 +15,11 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
+
+try:
+    from ml.validation_domain import PRODUCT_CATEGORIES, TRAINING_DOMAIN
+except ImportError:  # pragma: no cover
+    from validation_domain import PRODUCT_CATEGORIES, TRAINING_DOMAIN
 
 
 class DemandPredictor:
@@ -56,27 +61,124 @@ class DemandPredictor:
             )
         self.model = model
 
+    def validate_input(self, raw_data: Dict[str, Any]) -> None:
+        """Reject unsupported domains and invalid numeric values before inference."""
+        if not self.schema:
+            raise RuntimeError("Feature schema is not loaded.")
+
+        categorical_columns = self.schema["categorical_columns"]
+        field_to_column = {
+            "storeId": "Store ID",
+            "productId": "Product ID",
+            "category": "Category",
+            "region": "Region",
+            "weatherCondition": "Weather Condition",
+            "seasonality": "Seasonality",
+        }
+
+        for field, column in field_to_column.items():
+            value = str(raw_data.get(field, raw_data.get(column, ""))).strip()
+            supported = categorical_columns[column]
+            if value not in supported:
+                raise ValueError(
+                    f"Unsupported {field} '{value}'. Supported values: {', '.join(supported)}"
+                )
+
+        product_id = str(raw_data.get("productId", raw_data.get("Product ID", ""))).strip()
+        category = str(raw_data.get("category", raw_data.get("Category", ""))).strip()
+        if PRODUCT_CATEGORIES.get(product_id) != category:
+            raise ValueError(
+                f"Category '{category}' is inconsistent with catalog product {product_id}."
+            )
+
+        numeric_fields = {
+            "price": "price",
+            "discount": "discount",
+            "inventoryLevel": "inventoryLevel",
+            "competitorPricing": "competitorPricing",
+            "year": "year",
+            "month": "month",
+            "dayOfWeek": "dayOfWeek",
+        }
+        numeric_values = {}
+        for field, domain_field in numeric_fields.items():
+            value = raw_data.get(field)
+            if value is None:
+                raise ValueError(f"{field} is required.")
+            if isinstance(value, bool):
+                raise ValueError(f"{field} must be numeric, not boolean.")
+            try:
+                numeric_value = float(value)
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{field} must be a finite number.") from error
+            if not np.isfinite(numeric_value):
+                raise ValueError(f"{field} must be a finite number.")
+            bounds = TRAINING_DOMAIN["numericBounds"][domain_field]
+            if numeric_value < bounds["min"] or numeric_value > bounds["max"]:
+                raise ValueError(
+                    f"{field} must be between {bounds['min']} and {bounds['max']}, inclusive training-data bounds."
+                )
+            if domain_field in {"inventoryLevel", "year", "month", "dayOfWeek"} and not numeric_value.is_integer():
+                raise ValueError(f"{field} must be a whole number.")
+            numeric_values[field] = numeric_value
+
+        effective_price = numeric_values["price"] * (
+            1.0 - numeric_values["discount"] / 100.0
+        )
+        competitive_price_difference = (
+            effective_price - numeric_values["competitorPricing"]
+        )
+        derived_values = {
+            "effectivePrice": effective_price,
+            "competitivePriceDifference": competitive_price_difference,
+        }
+        for field, value in derived_values.items():
+            bounds = TRAINING_DOMAIN["numericBounds"][field]
+            if value < bounds["min"] or value > bounds["max"]:
+                raise ValueError(
+                    f"{field} ({value:.2f}) is outside observed training-data bounds "
+                    f"({bounds['min']} to {bounds['max']})."
+                )
+
+        forecast_date = raw_data.get("forecastDate")
+        if not isinstance(forecast_date, str):
+            raise ValueError("forecastDate is required in YYYY-MM-DD format.")
+        try:
+            parsed_date = date.fromisoformat(forecast_date)
+        except ValueError as error:
+            raise ValueError("forecastDate must be a valid YYYY-MM-DD calendar date.") from error
+        if (
+            parsed_date.isoformat() != forecast_date
+            or forecast_date < TRAINING_DOMAIN["dateRange"]["min"]
+            or forecast_date > TRAINING_DOMAIN["dateRange"]["max"]
+        ):
+            raise ValueError(
+                "forecastDate must be within the inclusive training date range "
+                f"{TRAINING_DOMAIN['dateRange']['min']} to {TRAINING_DOMAIN['dateRange']['max']}."
+            )
+        if (
+            numeric_values["year"] != parsed_date.year
+            or numeric_values["month"] != parsed_date.month
+            or numeric_values["dayOfWeek"] != parsed_date.weekday()
+        ):
+            raise ValueError(
+                "year, month, and dayOfWeek must match forecastDate."
+            )
+
     def preprocess_input(self, raw_data: Dict[str, Any]) -> pd.DataFrame:
         """
         Transforms raw client/backend input into the exact 54-feature vector
         matching the training schema and order.
         """
-        now = datetime.now()
-        year_val = raw_data.get("year") if raw_data.get("year") is not None else raw_data.get("Year")
-        year = int(year_val) if year_val is not None else now.year
+        self.validate_input(raw_data)
+        year = int(raw_data["year"])
+        month = int(raw_data["month"])
+        day_of_week = int(raw_data["dayOfWeek"])
 
-        month_val = raw_data.get("month") if raw_data.get("month") is not None else raw_data.get("Month")
-        month = int(month_val) if month_val is not None else now.month
-
-        day_val = raw_data.get("dayOfWeek") if raw_data.get("dayOfWeek") is not None else raw_data.get("DayOfWeek")
-        day_of_week = int(day_val) if day_val is not None else now.weekday()
-
-        price = float(raw_data.get("price", raw_data.get("Price", 0.0)) or 0.0)
-        discount = float(raw_data.get("discount", raw_data.get("Discount", 0.0)) or 0.0)
-        inventory_level = float(raw_data.get("inventoryLevel", raw_data.get("Inventory Level", 0.0)) or 0.0)
-
-        comp_val = raw_data.get("competitorPricing") if raw_data.get("competitorPricing") is not None else raw_data.get("Competitor Pricing")
-        competitor_pricing = float(comp_val) if comp_val is not None else price
+        price = float(raw_data["price"])
+        discount = float(raw_data["discount"])
+        inventory_level = float(raw_data["inventoryLevel"])
+        competitor_pricing = float(raw_data["competitorPricing"])
 
         promotion_val = raw_data.get("promotion", raw_data.get("Promotion", 0))
         promotion = 1 if (promotion_val is True or promotion_val == 1 or str(promotion_val).lower() == "true") else 0
@@ -210,6 +312,7 @@ class DemandPredictor:
 
         return {
             "predictedDemand": predicted_demand,
+            "rawPredictedDemand": float(max(0.0, raw_prediction)),
             "explanation": {
                 "baseValue": base_value,
                 "features": features,

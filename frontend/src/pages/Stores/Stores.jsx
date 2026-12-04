@@ -1,21 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import RegionChart from '../../components/charts/RegionChart';
 
 const REGIONS = ['All', 'North', 'South', 'East', 'West'];
-const TYPE_LABELS = {
-  FLAGSHIP: { label: 'Flagship', color: '#2563eb', bg: '#eff6ff' },
-  MALL: { label: 'Mall', color: '#0d9488', bg: '#f0fdfa' },
-  OUTLET: { label: 'Outlet', color: '#8b5cf6', bg: '#f5f3ff' },
-  HYPERMARKET: { label: 'Hypermarket', color: '#f59e0b', bg: '#fffbeb' },
-  BUSINESS: { label: 'Business', color: '#64748b', bg: '#f1f5f9' },
-};
-const STATUS_LABELS = {
-  PEAK: { label: 'Peak Period', color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' },
-  NORMAL: { label: 'Normal', color: '#10b981', bg: '#ecfdf5', border: '#6ee7b7' },
-  BELOW_TARGET: { label: 'Below Target', color: '#ef4444', bg: '#fef2f2', border: '#fca5a5' },
+const REGION_COLORS = {
+  North: '#2563eb',
+  South: '#0d9488',
+  East: '#8b5cf6',
+  West: '#f59e0b',
 };
 
 function SortIcon({ k, sortKey, sortDir }) {
@@ -30,69 +23,164 @@ export default function Stores() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [stores, setStores] = useState([]);
-  const [stats, setStats] = useState(null);
+  const [inventories, setInventories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [region, setRegion] = useState('All');
   const [search, setSearch] = useState(searchParams.get('q') || '');
-  const [sortKey, setSortKey] = useState('avgDailyDemand');
-  const [sortDir, setSortDir] = useState('desc');
+  const [sortKey, setSortKey] = useState('id');
+  const [sortDir, setSortDir] = useState('asc');
+  const [reloadTick, setReloadTick] = useState(0);
 
-  useEffect(() => {
-    async function loadData() {
-      setLoading(true);
-      const [storeRes, statsRes] = await Promise.all([api.getStores(), api.getStats()]);
-      if (storeRes.success) setStores(storeRes.data);
-      if (statsRes.success) setStats(statsRes.data);
-      setLoading(false);
-    }
-    loadData();
+  const retryLoad = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setReloadTick((t) => t + 1);
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchStores() {
+      const [storeRes, invRes] = await Promise.all([api.getStores(), api.getInventory()]);
+      if (cancelled) return;
+      if (!storeRes.success) {
+        setError(storeRes.error || 'Unable to load store records from database.');
+        setLoading(false);
+        return;
+      }
+      setStores(Array.isArray(storeRes.data) ? storeRes.data : []);
+      setInventories(invRes.success && Array.isArray(invRes.data) ? invRes.data : []);
+      setLoading(false);
+    }
+    fetchStores();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadTick]);
+
   const handleSort = (key) => {
-    if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    else { setSortKey(key); setSortDir('desc'); }
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
   };
 
-  const filtered = stores
-    .filter(s => {
+  const inventoryByStore = inventories.reduce((acc, item) => {
+    const entry = acc[item.storeId] || { count: 0, units: 0 };
+    entry.count += 1;
+    entry.units += Number(item.currentStock || 0);
+    acc[item.storeId] = entry;
+    return acc;
+  }, {});
+
+  const enrichedStores = stores.map((store) => ({
+    ...store,
+    configuredSkus: inventoryByStore[store.id]?.count ?? 0,
+    totalUnits: inventoryByStore[store.id]?.units ?? 0,
+  }));
+
+  const filtered = enrichedStores
+    .filter((s) => {
       const matchReg = region === 'All' || s.region === region;
+      const q = search.toLowerCase();
       const matchSearch =
-        s.name.toLowerCase().includes(search.toLowerCase()) ||
-        s.id.toLowerCase().includes(search.toLowerCase()) ||
-        s.city.toLowerCase().includes(search.toLowerCase());
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.id || '').toLowerCase().includes(q) ||
+        (s.location || s.city || '').toLowerCase().includes(q);
       return matchReg && matchSearch;
     })
     .sort((a, b) => {
-      const av = a[sortKey], bv = b[sortKey];
-      if (typeof av === 'number') return sortDir === 'asc' ? av - bv : bv - av;
-      return sortDir === 'asc' ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      if (typeof av === 'number' && typeof bv === 'number') {
+        return sortDir === 'asc' ? av - bv : bv - av;
+      }
+      if (typeof av === 'boolean' && typeof bv === 'boolean') {
+        return sortDir === 'asc' ? Number(av) - Number(bv) : Number(bv) - Number(av);
+      }
+      return sortDir === 'asc'
+        ? String(av ?? '').localeCompare(String(bv ?? ''))
+        : String(bv ?? '').localeCompare(String(av ?? ''));
     });
 
   if (loading) return <LoadingSpinner message="Loading store network data..." />;
 
-  const totalAlerts = stores.reduce((s, st) => s + st.reorderAlerts, 0);
-  const avgFulfillment = stores.length > 0
-    ? Math.round(stores.reduce((s, st) => s + st.stockFulfillmentRate, 0) / stores.length)
-    : 0;
+  if (error) {
+    return (
+      <div className="page-container">
+        <div
+          style={{
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            borderRadius: '12px',
+            padding: '24px',
+            marginTop: '24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, color: '#b91c1c', marginBottom: '4px' }}>
+              Failed to Load Stores
+            </div>
+            <div style={{ fontSize: '13.5px', color: '#64748b' }}>{error}</div>
+          </div>
+          <button
+            type="button"
+            onClick={retryLoad}
+            style={{
+              padding: '8px 16px',
+              borderRadius: '8px',
+              border: '1px solid #fca5a5',
+              background: '#ffffff',
+              color: '#b91c1c',
+              fontWeight: 600,
+              fontSize: '13px',
+              cursor: 'pointer',
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const activeStores = stores.filter((s) => s.active !== false).length;
+  const regionsCovered = new Set(stores.map((s) => s.region)).size;
+  const regionCounts = ['North', 'South', 'East', 'West'].map((reg) => ({
+    region: reg,
+    stores: stores.filter((s) => s.region === reg).length,
+    color: REGION_COLORS[reg],
+  }));
 
   return (
     <div className="page-container">
       {/* KPI Row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginBottom: '24px' }}>
         {[
-          { label: 'Total Stores', value: stores.length, unit: 'locations', color: '#2563eb' },
-          { label: 'Regions Covered', value: 4, unit: 'territories', color: '#0d9488' },
-          { label: 'Avg Fulfillment', value: `${avgFulfillment}%`, unit: 'stock availability', color: '#10b981' },
-          { label: 'Reorder Alerts', value: totalAlerts, unit: 'across network', color: totalAlerts > 0 ? '#ef4444' : '#10b981' },
+          { label: 'Total Stores', value: stores.length, unit: 'database locations', color: '#2563eb' },
+          { label: 'Active Stores', value: activeStores, unit: 'enabled for forecasting', color: '#10b981' },
+          { label: 'Regions Covered', value: regionsCovered, unit: 'territories', color: '#0d9488' },
+          { label: 'Configured Inventory', value: inventories.length, unit: 'product-store pairs', color: '#8b5cf6' },
         ].map((stat) => (
-          <div key={stat.label} style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '16px 18px',
-            boxShadow: 'var(--shadow-xs)',
-          }}>
-            <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#94a3b8', marginBottom: '6px' }}>{stat.label}</div>
+          <div
+            key={stat.label}
+            style={{
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: '10px',
+              padding: '16px 18px',
+              boxShadow: 'var(--shadow-xs)',
+            }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#94a3b8', marginBottom: '6px' }}>
+              {stat.label}
+            </div>
             <div style={{ fontSize: '22px', fontWeight: 800, color: stat.color }}>{stat.value}</div>
             <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>{stat.unit}</div>
           </div>
@@ -102,7 +190,6 @@ export default function Stores() {
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '20px', marginBottom: '24px', alignItems: 'start' }}>
         {/* Left: Table */}
         <div>
-          {/* Toolbar */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '12px', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', gap: '6px' }}>
               {REGIONS.map((r) => (
@@ -125,16 +212,18 @@ export default function Stores() {
                 </button>
               ))}
             </div>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: '#f8fafc',
-              border: '1px solid #e2e8f0',
-              borderRadius: '8px',
-              padding: '7px 12px',
-              width: '190px',
-            }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '8px',
+                padding: '7px 12px',
+                width: '190px',
+              }}
+            >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
               </svg>
@@ -148,124 +237,130 @@ export default function Stores() {
             </div>
           </div>
 
-          {/* Table */}
           <div className="table-container">
             <table className="custom-table">
               <thead>
                 <tr>
-                  <th style={{ cursor: 'pointer' }} onClick={() => handleSort('id')}>Store <SortIcon k="id" sortKey={sortKey} sortDir={sortDir} /></th>
-                  <th>Region</th>
-                  <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('avgDailyDemand')}>
-                    Avg Demand <SortIcon k="avgDailyDemand" sortKey={sortKey} sortDir={sortDir} />
+                  <th style={{ cursor: 'pointer' }} onClick={() => handleSort('id')}>
+                    Store <SortIcon k="id" sortKey={sortKey} sortDir={sortDir} />
                   </th>
-                  <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('stockFulfillmentRate')}>
-                    Fulfillment <SortIcon k="stockFulfillmentRate" sortKey={sortKey} sortDir={sortDir} />
+                  <th style={{ cursor: 'pointer' }} onClick={() => handleSort('region')}>
+                    Region <SortIcon k="region" sortKey={sortKey} sortDir={sortDir} />
                   </th>
-                  <th style={{ textAlign: 'right' }}>Alerts</th>
-                  <th>Status</th>
+                  <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('configuredSkus')}>
+                    Configured SKUs <SortIcon k="configuredSkus" sortKey={sortKey} sortDir={sortDir} />
+                  </th>
+                  <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('totalUnits')}>
+                    Persisted Units <SortIcon k="totalUnits" sortKey={sortKey} sortDir={sortDir} />
+                  </th>
+                  <th style={{ cursor: 'pointer' }} onClick={() => handleSort('active')}>
+                    Status <SortIcon k="active" sortKey={sortKey} sortDir={sortDir} />
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((store) => {
-                  const st = STATUS_LABELS[store.status];
-                  const ty = TYPE_LABELS[store.type];
-                  return (
-                    <tr
-                    key={store.id}
-                    onClick={() => navigate(`/stores/${store.id}`)}
-                    style={{ cursor: 'pointer' }}
-                    onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
-                    onMouseLeave={e => e.currentTarget.style.background = ''}
-                  >
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <div>
-                            <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '13.5px' }}>{store.name}</div>
-                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>
-                              {store.id} · {store.city}
-                            </div>
+                {stores.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                      No stores found in the database.
+                    </td>
+                  </tr>
+                ) : filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                      No stores match your filters.
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((store) => {
+                    const isActive = store.active !== false;
+                    return (
+                      <tr
+                        key={store.id}
+                        onClick={() => navigate(`/stores/${store.id}`)}
+                        style={{ cursor: 'pointer' }}
+                        onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                        onMouseLeave={(e) => (e.currentTarget.style.background = '')}
+                      >
+                        <td>
+                          <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '13.5px' }}>{store.name}</div>
+                          <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                            <span style={{ fontFamily: 'var(--font-mono)' }}>{store.id}</span>
+                            {store.location || store.city ? ` · ${store.location || store.city}` : ''}
                           </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span style={{
-                          fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px',
-                          background: '#f1f5f9', color: '#475569',
-                        }}>
-                          {store.region}
-                        </span>
-                        <span style={{
-                          marginLeft: '6px', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px',
-                          background: ty.bg, color: ty.color,
-                        }}>
-                          {ty.label}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>{store.avgDailyDemand}</span>
-                        <span style={{ fontSize: '11px', color: '#94a3b8', marginLeft: '3px' }}>u/day</span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <span style={{
-                          fontFamily: 'var(--font-mono)', fontWeight: 700,
-                          color: store.stockFulfillmentRate >= 90 ? '#10b981' : store.stockFulfillmentRate >= 80 ? '#f59e0b' : '#ef4444',
-                        }}>
-                          {store.stockFulfillmentRate}%
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {store.reorderAlerts > 0 ? (
-                          <span style={{
-                            fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: '13px',
-                            color: '#ef4444',
-                          }}>
-                            {store.reorderAlerts}
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              background: '#f1f5f9',
+                              color: '#475569',
+                            }}
+                          >
+                            {store.region}
                           </span>
-                        ) : (
-                          <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
-                        )}
-                      </td>
-                      <td>
-                        <span style={{
-                          fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '4px',
-                          background: st.bg, color: st.color, border: `1px solid ${st.border}`,
-                        }}>
-                          {st.label}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>
+                          {store.configuredSkus}
+                        </td>
+                        <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#475569' }}>
+                          {store.totalUnits.toLocaleString()} u
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              padding: '3px 8px',
+                              borderRadius: '4px',
+                              background: isActive ? '#ecfdf5' : '#f1f5f9',
+                              color: isActive ? '#10b981' : '#64748b',
+                              border: `1px solid ${isActive ? '#6ee7b7' : '#cbd5e1'}`,
+                            }}
+                          >
+                            {isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
         </div>
 
-        {/* Right: Region Chart */}
+        {/* Right: Regional Store Count Summary (derived from DB stores) */}
         <div className="chart-card">
           <div className="chart-header">
             <div>
-              <div className="chart-title">Regional Volume Split</div>
-              <div className="chart-subtitle">Demand share by geography</div>
+              <div className="chart-title">Store Network by Region</div>
+              <div className="chart-subtitle">Live counts from PostgreSQL store catalog</div>
             </div>
           </div>
-          <RegionChart data={stats?.regionBreakdown} />
-          {/* Store count by region */}
-          <div style={{ marginTop: '16px', borderTop: '1px solid #f1f5f9', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {[
-              { region: 'North', stores: 2, color: '#2563eb' },
-              { region: 'South', stores: 1, color: '#0d9488' },
-              { region: 'East', stores: 1, color: '#8b5cf6' },
-              { region: 'West', stores: 1, color: '#f59e0b' },
-            ].map(r => (
-              <div key={r.region} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <div style={{ width: '8px', height: '8px', borderRadius: '2px', background: r.color }} />
-                  <span style={{ color: '#475569', fontWeight: 500 }}>{r.region} Region</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '6px' }}>
+            {regionCounts.map((r) => {
+              const pct = stores.length > 0 ? Math.round((r.stores / stores.length) * 100) : 0;
+              return (
+                <div key={r.region}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', marginBottom: '5px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ width: '8px', height: '8px', borderRadius: '2px', background: r.color }} />
+                      <span style={{ color: '#475569', fontWeight: 600 }}>{r.region} Region</span>
+                    </div>
+                    <span style={{ color: '#0f172a', fontWeight: 700 }}>
+                      {r.stores} store{r.stores === 1 ? '' : 's'} ({pct}%)
+                    </span>
+                  </div>
+                  <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${pct}%`, background: r.color, borderRadius: '4px' }} />
+                  </div>
                 </div>
-                <span style={{ color: '#0f172a', fontWeight: 700 }}>{r.stores} store{r.stores > 1 ? 's' : ''}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

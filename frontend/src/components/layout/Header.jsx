@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { PRODUCTS, STORES } from '../../utils/constants';
 
 const PAGE_META = {
   '/': {
@@ -12,9 +11,25 @@ const PAGE_META = {
     title: 'Demand Forecast',
     subtitle: 'Simulate scenarios and generate inventory recommendations',
   },
+  '/explainability': {
+    title: 'Explainable AI',
+    subtitle: 'Inspect persisted TreeExplainer SHAP feature contributions',
+  },
   '/inventory': {
     title: 'Inventory',
     subtitle: 'Stock monitoring, safety buffers and reorder decisions',
+  },
+  '/suppliers': {
+    title: 'Suppliers',
+    subtitle: 'Manage suppliers, product catalogs and lead times',
+  },
+  '/purchase-orders': {
+    title: 'Purchase Orders',
+    subtitle: 'Forecast-driven procurement lifecycle and goods receipts',
+  },
+  '/purchase-orders/new': {
+    title: 'Create Purchase Order',
+    subtitle: 'Convert demand forecast recommendations into controlled orders',
   },
   '/products': {
     title: 'Products',
@@ -26,15 +41,16 @@ const PAGE_META = {
   },
   '/analytics': {
     title: 'Analytics',
-    subtitle: 'Deep-dive into demand patterns, seasonality and promotions',
+    subtitle: 'Live demand trends, stock distribution, PO variance and global SHAP',
   },
 };
 
 export default function Header() {
   const [isBackendOnline, setIsBackendOnline] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [catalogProducts, setCatalogProducts] = useState([]);
+  const [catalogStores, setCatalogStores] = useState([]);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
   const [showDropdown, setShowDropdown] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [showProfile, setShowProfile] = useState(false);
@@ -53,6 +69,12 @@ export default function Header() {
     } : location.pathname.startsWith('/stores/') ? {
       title: 'Store Details',
       subtitle: 'Performance metrics and product catalogue for this location',
+    } : location.pathname.startsWith('/suppliers/') ? {
+      title: 'Supplier Details',
+      subtitle: 'Supplier profile, supplied SKUs and purchase order history',
+    } : location.pathname.startsWith('/purchase-orders/') ? {
+      title: 'Purchase Order Details',
+      subtitle: 'Order lifecycle, forecast linkage and goods receipt',
     } : {
       title: 'Retail Intelligence',
       subtitle: 'Demand forecasting and inventory optimization',
@@ -70,39 +92,44 @@ export default function Header() {
     return () => clearInterval(interval);
   }, []);
 
-  // Build search results from constants whenever query changes
   useEffect(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      setResults([]);
-      setShowDropdown(false);
-      setActiveIndex(-1);
-      return;
+    async function loadCatalog() {
+      const [prodRes, storeRes] = await Promise.all([api.getProducts(), api.getStores()]);
+      if (prodRes.success && Array.isArray(prodRes.data)) {
+        setCatalogProducts(prodRes.data);
+      }
+      if (storeRes.success && Array.isArray(storeRes.data)) {
+        setCatalogStores(storeRes.data);
+      }
     }
+    loadCatalog();
+  }, []);
 
-    const matchedProducts = PRODUCTS
+  // Derive search results from loaded database catalog during render.
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+
+    const matchedProducts = catalogProducts
       .filter(p =>
-        p.name.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q)
       )
       .slice(0, 5)
       .map(p => ({ type: 'product', id: p.id, label: p.name, sub: p.category, route: `/products?q=${encodeURIComponent(p.id)}` }));
 
-    const matchedStores = STORES
+    const matchedStores = catalogStores
       .filter(s =>
-        s.name.toLowerCase().includes(q) ||
-        s.id.toLowerCase().includes(q) ||
-        s.region.toLowerCase().includes(q)
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.id || '').toLowerCase().includes(q) ||
+        (s.region || '').toLowerCase().includes(q)
       )
       .slice(0, 5)
       .map(s => ({ type: 'store', id: s.id, label: s.name, sub: `${s.region} Region`, route: `/stores?q=${encodeURIComponent(s.id)}` }));
 
-    const combined = [...matchedProducts, ...matchedStores];
-    setResults(combined);
-    setShowDropdown(combined.length > 0);
-    setActiveIndex(-1);
-  }, [query]);
+    return [...matchedProducts, ...matchedStores];
+  }, [query, catalogProducts, catalogStores]);
 
   // Close search dropdown when clicking outside
   useEffect(() => {
@@ -178,7 +205,11 @@ export default function Header() {
               type="text"
               placeholder="Search products, stores..."
               value={query}
-              onChange={e => setQuery(e.target.value)}
+              onChange={e => {
+                setQuery(e.target.value);
+                setActiveIndex(-1);
+                setShowDropdown(e.target.value.trim().length > 0);
+              }}
               onFocus={() => query.trim() && setShowDropdown(results.length > 0)}
               onKeyDown={handleKeyDown}
               style={{ width: '100%' }}
@@ -277,35 +308,28 @@ export default function Header() {
           )}
         </div>
 
-        {/* Notification */}
-        <button style={{
-          width: '36px',
-          height: '36px',
-          borderRadius: '8px',
-          border: '1px solid #e2e8f0',
-          background: '#ffffff',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          color: '#64748b',
-          position: 'relative',
-        }}>
+        {/* Replenishment Alerts Shortcut */}
+        <Link
+          to="/inventory?needsReplenishment=true"
+          title="View replenishment alerts"
+          style={{
+            width: '36px',
+            height: '36px',
+            borderRadius: '8px',
+            border: '1px solid #e2e8f0',
+            background: '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#64748b',
+            textDecoration: 'none',
+          }}
+        >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
           </svg>
-          <span style={{
-            position: 'absolute',
-            top: '7px',
-            right: '7px',
-            width: '6px',
-            height: '6px',
-            borderRadius: '50%',
-            backgroundColor: '#ef4444',
-            border: '1.5px solid #fff',
-          }} />
-        </button>
+        </Link>
 
         {/* API Status */}
         <div className={`status-indicator ${isBackendOnline ? '' : 'offline'}`}>
@@ -340,33 +364,32 @@ export default function Header() {
               boxShadow: '0 16px 40px rgba(0,0,0,0.13)', zIndex: 1000,
               overflow: 'hidden',
             }}>
-              {/* Avatar + Name */}
-              <div style={{ padding: '18px 16px 14px', display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid #f1f5f9' }}>
-                <div style={{ width: '46px', height: '46px', borderRadius: '50%', background: 'linear-gradient(135deg,#2563eb,#0d9488)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '16px', fontWeight: 800, flexShrink: 0 }}>RI</div>
+              {/* Workspace Header */}
+              <div style={{ padding: '16px 16px 12px', display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid #f1f5f9' }}>
+                <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'linear-gradient(135deg,#2563eb,#0d9488)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '15px', fontWeight: 800, flexShrink: 0 }}>RI</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Retail Admin</div>
-                  <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>admin@retailiq.com</div>
+                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Retail Intelligence</div>
+                  <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Decision Support Workspace</div>
                 </div>
-                <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: isBackendOnline ? '#10b981' : '#ef4444', flexShrink: 0 }} title={isBackendOnline ? 'Online' : 'Offline'} />
+                <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: isBackendOnline ? '#10b981' : '#ef4444', flexShrink: 0 }} title={isBackendOnline ? 'API Online' : 'API Offline'} />
               </div>
 
-              {/* Profile actions */}
+              {/* Quick Navigation Shortcuts */}
               <div style={{ padding: '6px 8px' }}>
                 {[
-                  { label: 'View Profile',      sub: 'Account details & avatar',    icon: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', color: '#2563eb', bg: '#eff6ff' },
-                  { label: 'Account Settings',  sub: 'Password, email, security',   icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z', color: '#475569', bg: '#f8fafc' },
-                  { label: 'Notifications',     sub: 'Alerts & reorder updates',    icon: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0', color: '#8b5cf6', bg: '#f5f3ff' },
-                  { label: 'Appearance',         sub: 'Theme, language & display',   icon: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 2v20M2 12h20', color: '#0d9488', bg: '#f0fdfa' },
-                  { label: 'Help & Support',    sub: 'Docs, FAQ & contact',         icon: 'M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01', color: '#f59e0b', bg: '#fffbeb' },
+                  { label: 'Demand Forecast', sub: 'Run Random Forest scenario', route: '/forecast', icon: 'm22 7-7.5 7.5-5-5L2 17', color: '#2563eb', bg: '#eff6ff' },
+                  { label: 'Explainable AI (SHAP)', sub: 'Inspect prediction attribution', route: '/explainability', icon: 'M12 17h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', color: '#8b5cf6', bg: '#f5f3ff' },
+                  { label: 'Inventory Intelligence', sub: 'Monitor deficits & incoming POs', route: '/inventory', icon: 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z', color: '#0d9488', bg: '#f0fdfa' },
+                  { label: 'Business Analytics', sub: 'Live trends & global SHAP', route: '/analytics', icon: 'M18 20V10M12 20V4M6 20v-6', color: '#475569', bg: '#f8fafc' },
                 ].map(item => (
                   <div
                     key={item.label}
-                    onClick={() => { setShowProfile(false); alert(item.label + ' — coming soon!'); }}
+                    onClick={() => { setShowProfile(false); navigate(item.route); }}
                     style={{ display: 'flex', alignItems: 'center', gap: '11px', padding: '9px 10px', borderRadius: '9px', cursor: 'pointer' }}
                     onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                   >
-                    <div style={{ width: '34px', height: '34px', borderRadius: '8px', background: item.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: item.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={item.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <path d={item.icon}/>
                       </svg>
@@ -380,26 +403,8 @@ export default function Header() {
                 ))}
               </div>
 
-              {/* Sign Out */}
-              <div style={{ padding: '6px 8px 8px', borderTop: '1px solid #f1f5f9' }}>
-                <div
-                  onClick={() => { setShowProfile(false); alert('Sign out — connect your auth system here.'); }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '11px', padding: '9px 10px', borderRadius: '9px', cursor: 'pointer' }}
-                  onMouseEnter={e => e.currentTarget.style.background = '#fef2f2'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                >
-                  <div style={{ width: '34px', height: '34px', borderRadius: '8px', background: '#fef2f2', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                      <polyline points="16 17 21 12 16 7"/>
-                      <line x1="21" y1="12" x2="9" y2="12"/>
-                    </svg>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#ef4444' }}>Sign Out</div>
-                    <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '1px' }}>End your session</div>
-                  </div>
-                </div>
+              <div style={{ padding: '10px 14px', borderTop: '1px solid #f1f5f9', background: '#f8fafc', fontSize: '11.5px', color: '#64748b' }}>
+                Backend API: <strong style={{ color: isBackendOnline ? '#059669' : '#b91c1c' }}>{isBackendOnline ? 'Connected' : 'Offline'}</strong>
               </div>
             </div>
           )}

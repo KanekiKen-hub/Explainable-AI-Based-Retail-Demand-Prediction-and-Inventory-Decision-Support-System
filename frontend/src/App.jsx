@@ -11,6 +11,11 @@ import Stores from './pages/Stores/Stores';
 import StoreDetail from './pages/StoreDetail/StoreDetail';
 import Analytics from './pages/Analytics/Analytics';
 import Explainability from './pages/Explainability/Explainability';
+import Suppliers from './pages/Suppliers/Suppliers';
+import SupplierDetail from './pages/SupplierDetail/SupplierDetail';
+import PurchaseOrders from './pages/PurchaseOrders/PurchaseOrders';
+import CreatePurchaseOrder from './pages/PurchaseOrders/CreatePurchaseOrder';
+import PurchaseOrderDetail from './pages/PurchaseOrders/PurchaseOrderDetail';
 
 export default function App() {
   return (
@@ -25,6 +30,11 @@ export default function App() {
               <Route path="/forecast" element={<DemandForecast />} />
               <Route path="/explainability" element={<Explainability />} />
               <Route path="/inventory" element={<Inventory />} />
+              <Route path="/suppliers" element={<Suppliers />} />
+              <Route path="/suppliers/:id" element={<SupplierDetail />} />
+              <Route path="/purchase-orders" element={<PurchaseOrders />} />
+              <Route path="/purchase-orders/new" element={<CreatePurchaseOrder />} />
+              <Route path="/purchase-orders/:id" element={<PurchaseOrderDetail />} />
               <Route path="/products" element={<Products />} />
               <Route path="/products/:id" element={<ProductDetail />} />
               <Route path="/stores" element={<Stores />} />

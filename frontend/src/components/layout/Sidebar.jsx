@@ -48,6 +48,30 @@ export default function Sidebar() {
       ),
     },
     {
+      path: '/purchase-orders',
+      label: 'Purchase Orders',
+      icon: (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+        </svg>
+      ),
+    },
+    {
+      path: '/suppliers',
+      label: 'Suppliers',
+      icon: (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="1" y="3" width="15" height="13" />
+          <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+          <circle cx="5.5" cy="18.5" r="2.5" />
+          <circle cx="18.5" cy="18.5" r="2.5" />
+        </svg>
+      ),
+    },
+    {
       path: '/products',
       label: 'Products',
       icon: (
@@ -128,46 +152,23 @@ export default function Sidebar() {
       </nav>
 
       <div className="sidebar-footer">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <NavLink
-            to="/"
-            style={({ isActive: _isActive }) => ({
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              fontSize: '12px',
-              color: '#64748b',
-              textDecoration: 'none',
-              padding: '6px 8px',
-              borderRadius: '6px',
-              transition: 'all 0.15s ease',
-            })}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83" />
-            </svg>
-            Settings
-          </NavLink>
-
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '6px',
+          padding: '7px 10px',
+          borderRadius: '6px',
+          background: 'rgba(13, 148, 136, 0.1)',
+          border: '1px solid rgba(13, 148, 136, 0.2)',
+        }}>
           <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 8px',
-            borderRadius: '6px',
-            background: 'rgba(13, 148, 136, 0.1)',
-            border: '1px solid rgba(13, 148, 136, 0.2)',
-          }}>
-            <div style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '50%',
-              backgroundColor: '#2dd4bf',
-              animation: 'pulse-dot 2s infinite',
-            }} />
-            <span style={{ fontSize: '11px', color: '#2dd4bf', fontWeight: 600 }}>ML Service Ready</span>
-          </div>
+            width: '6px',
+            height: '6px',
+            borderRadius: '50%',
+            backgroundColor: '#2dd4bf',
+            animation: 'pulse-dot 2s infinite',
+          }} />
+          <span style={{ fontSize: '11px', color: '#2dd4bf', fontWeight: 600 }}>RF + SHAP + PostgreSQL</span>
         </div>
       </div>
     </aside>

@@ -1,314 +1,99 @@
-import { Injectable } from '@nestjs/common';
-
-export interface ProductRecord {
-  id: string;
-  name: string;
-  category: string;
-  avgDemand: number;
-  minDemand: number;
-  maxDemand: number;
-  avgInventory: number;
-  defaultPrice: number;
-  competitorPrice: number;
-  activePromotionRate: number; // % of records with promotion active
-  festivalDemandLift: number;  // % lift during festival vs non-festival
-  status: 'HIGH_VELOCITY' | 'NORMAL' | 'SLOW_MOVING';
-}
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CreateProductDto } from './dto/create-product.dto.js';
+import { UpdateProductDto } from './dto/update-product.dto.js';
 
 /**
  * ProductsService
  *
- * Returns structured product analytics data.
- *
- * Data source: Derived from retail_demand_ml_ready.csv (76,000 records, 20 SKUs).
- * These values were calculated from the cleaned dataset.
- *
- * Future: This service will query a database populated by the data pipeline.
+ * Manages persisted retail product catalog records in PostgreSQL via Prisma.
  */
 @Injectable()
 export class ProductsService {
-  getProducts(): ProductRecord[] {
-    return [
-      {
-        id: 'P0001',
-        name: 'Smartphone Ultra 5G',
-        category: 'Electronics',
-        avgDemand: 124,
-        minDemand: 42,
-        maxDemand: 220,
-        avgInventory: 290,
-        defaultPrice: 799,
-        competitorPrice: 820,
-        activePromotionRate: 42,
-        festivalDemandLift: 28,
-        status: 'HIGH_VELOCITY',
+  constructor(private readonly prisma: PrismaService) {}
+
+  private serialize(product: any) {
+    return {
+      id: product.id,
+      name: product.name,
+      category: product.category,
+      description: product.description,
+      sku: product.sku,
+      defaultPrice: Number(product.unitPrice),
+      unitPrice: Number(product.unitPrice),
+      competitorPrice:
+        product.competitorPrice === null ? null : Number(product.competitorPrice),
+      predictionDefaultPrice:
+        product.predictionPrice === null ? null : Number(product.predictionPrice),
+      predictionDefaultCompetitor:
+        product.predictionCompetitorPrice === null
+          ? null
+          : Number(product.predictionCompetitorPrice),
+      active: product.active,
+      createdAt: product.createdAt,
+      updatedAt: product.updatedAt,
+    };
+  }
+
+  async getProducts(activeOnly = false) {
+    const products = await this.prisma.product.findMany({
+      where: activeOnly ? { active: true } : undefined,
+      orderBy: { id: 'asc' },
+    });
+    return products.map((product) => this.serialize(product));
+  }
+
+  async getProduct(id: string) {
+    const product = await this.prisma.product.findUnique({ where: { id } });
+    if (!product) throw new NotFoundException(`Product ${id} was not found.`);
+    return this.serialize(product);
+  }
+
+  async create(dto: CreateProductDto) {
+    if (await this.prisma.product.findUnique({ where: { id: dto.id } })) {
+      throw new ConflictException(`Product ${dto.id} already exists.`);
+    }
+    if (await this.prisma.product.findUnique({ where: { sku: dto.sku } })) {
+      throw new ConflictException(`SKU ${dto.sku} already exists.`);
+    }
+    const product = await this.prisma.product.create({
+      data: {
+        ...dto,
+        unitPrice: dto.unitPrice,
+        competitorPrice: dto.competitorPrice ?? null,
       },
-      {
-        id: 'P0002',
-        name: 'Premium Wireless Earbuds',
-        category: 'Electronics',
-        avgDemand: 108,
-        minDemand: 38,
-        maxDemand: 190,
-        avgInventory: 265,
-        defaultPrice: 129,
-        competitorPrice: 135,
-        activePromotionRate: 38,
-        festivalDemandLift: 22,
-        status: 'HIGH_VELOCITY',
+    });
+    return this.serialize(product);
+  }
+
+  async update(id: string, dto: UpdateProductDto) {
+    const existing = await this.getProduct(id);
+    if (dto.sku !== undefined && dto.sku !== existing.sku) {
+      const skuOwner = await this.prisma.product.findUnique({
+        where: { sku: dto.sku },
+      });
+      if (skuOwner && skuOwner.id !== id) {
+        throw new ConflictException(`SKU ${dto.sku} already exists.`);
+      }
+    }
+    const product = await this.prisma.product.update({
+      where: { id },
+      data: {
+        ...dto,
+        unitPrice: dto.unitPrice,
+        competitorPrice:
+          dto.competitorPrice === undefined ? undefined : dto.competitorPrice,
       },
-      {
-        id: 'P0003',
-        name: 'Smart 4K Ultra HD TV 55"',
-        category: 'Electronics',
-        avgDemand: 96,
-        minDemand: 30,
-        maxDemand: 175,
-        avgInventory: 310,
-        defaultPrice: 499,
-        competitorPrice: 520,
-        activePromotionRate: 35,
-        festivalDemandLift: 31,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0004',
-        name: 'Classic Cotton Crew T-Shirt',
-        category: 'Clothing',
-        avgDemand: 118,
-        minDemand: 45,
-        maxDemand: 198,
-        avgInventory: 285,
-        defaultPrice: 24,
-        competitorPrice: 22,
-        activePromotionRate: 44,
-        festivalDemandLift: 18,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0005',
-        name: 'Slim-Fit Denim Jeans',
-        category: 'Clothing',
-        avgDemand: 105,
-        minDemand: 35,
-        maxDemand: 185,
-        avgInventory: 295,
-        defaultPrice: 59,
-        competitorPrice: 65,
-        activePromotionRate: 40,
-        festivalDemandLift: 20,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0006',
-        name: 'Thermal Winter Parka',
-        category: 'Clothing',
-        avgDemand: 88,
-        minDemand: 20,
-        maxDemand: 180,
-        avgInventory: 320,
-        defaultPrice: 149,
-        competitorPrice: 160,
-        activePromotionRate: 32,
-        festivalDemandLift: 15,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0007',
-        name: 'Organic Whole Milk (1 Gallon)',
-        category: 'Groceries',
-        avgDemand: 130,
-        minDemand: 55,
-        maxDemand: 210,
-        avgInventory: 275,
-        defaultPrice: 4.5,
-        competitorPrice: 4.8,
-        activePromotionRate: 36,
-        festivalDemandLift: 24,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0008',
-        name: 'Artisan Sourdough Bread',
-        category: 'Groceries',
-        avgDemand: 112,
-        minDemand: 40,
-        maxDemand: 192,
-        avgInventory: 268,
-        defaultPrice: 3.8,
-        competitorPrice: 3.5,
-        activePromotionRate: 30,
-        festivalDemandLift: 16,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0009',
-        name: 'Roasted Arabica Coffee Beans (1kg)',
-        category: 'Groceries',
-        avgDemand: 98,
-        minDemand: 32,
-        maxDemand: 168,
-        avgInventory: 305,
-        defaultPrice: 18,
-        competitorPrice: 19,
-        activePromotionRate: 34,
-        festivalDemandLift: 14,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0010',
-        name: 'Building Blocks Robotics Kit',
-        category: 'Toys',
-        avgDemand: 102,
-        minDemand: 28,
-        maxDemand: 195,
-        avgInventory: 280,
-        defaultPrice: 45,
-        competitorPrice: 48,
-        activePromotionRate: 46,
-        festivalDemandLift: 35,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0011',
-        name: 'Plush Stuffed Animal Toy',
-        category: 'Toys',
-        avgDemand: 115,
-        minDemand: 38,
-        maxDemand: 200,
-        avgInventory: 270,
-        defaultPrice: 19,
-        competitorPrice: 18,
-        activePromotionRate: 42,
-        festivalDemandLift: 38,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0012',
-        name: 'Board Game Strategy Edition',
-        category: 'Toys',
-        avgDemand: 90,
-        minDemand: 25,
-        maxDemand: 172,
-        avgInventory: 315,
-        defaultPrice: 34,
-        competitorPrice: 35,
-        activePromotionRate: 38,
-        festivalDemandLift: 30,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0013',
-        name: 'Ergonomic Mesh Desk Chair',
-        category: 'Furniture',
-        avgDemand: 78,
-        minDemand: 18,
-        maxDemand: 148,
-        avgInventory: 335,
-        defaultPrice: 189,
-        competitorPrice: 199,
-        activePromotionRate: 28,
-        festivalDemandLift: 10,
-        status: 'SLOW_MOVING',
-      },
-      {
-        id: 'P0014',
-        name: 'Minimalist Solid Wood Desk',
-        category: 'Furniture',
-        avgDemand: 72,
-        minDemand: 15,
-        maxDemand: 138,
-        avgInventory: 345,
-        defaultPrice: 249,
-        competitorPrice: 260,
-        activePromotionRate: 25,
-        festivalDemandLift: 8,
-        status: 'SLOW_MOVING',
-      },
-      {
-        id: 'P0015',
-        name: 'Modern Bookshelf 5-Tier',
-        category: 'Furniture',
-        avgDemand: 82,
-        minDemand: 20,
-        maxDemand: 155,
-        avgInventory: 330,
-        defaultPrice: 119,
-        competitorPrice: 125,
-        activePromotionRate: 30,
-        festivalDemandLift: 12,
-        status: 'SLOW_MOVING',
-      },
-      {
-        id: 'P0016',
-        name: 'High-Performance Laptop 16GB',
-        category: 'Electronics',
-        avgDemand: 110,
-        minDemand: 35,
-        maxDemand: 198,
-        avgInventory: 288,
-        defaultPrice: 999,
-        competitorPrice: 1049,
-        activePromotionRate: 36,
-        festivalDemandLift: 25,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0017',
-        name: 'Athletic Performance Shoes',
-        category: 'Clothing',
-        avgDemand: 122,
-        minDemand: 42,
-        maxDemand: 205,
-        avgInventory: 278,
-        defaultPrice: 85,
-        competitorPrice: 90,
-        activePromotionRate: 45,
-        festivalDemandLift: 22,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0018',
-        name: 'Cold-Pressed Extra Virgin Olive Oil',
-        category: 'Groceries',
-        avgDemand: 94,
-        minDemand: 28,
-        maxDemand: 162,
-        avgInventory: 312,
-        defaultPrice: 16,
-        competitorPrice: 17,
-        activePromotionRate: 32,
-        festivalDemandLift: 12,
-        status: 'NORMAL',
-      },
-      {
-        id: 'P0019',
-        name: 'Remote Controlled Racing Drone',
-        category: 'Toys',
-        avgDemand: 108,
-        minDemand: 30,
-        maxDemand: 188,
-        avgInventory: 282,
-        defaultPrice: 79,
-        competitorPrice: 85,
-        activePromotionRate: 40,
-        festivalDemandLift: 32,
-        status: 'HIGH_VELOCITY',
-      },
-      {
-        id: 'P0020',
-        name: 'Convertible Futon Sofa Bed',
-        category: 'Furniture',
-        avgDemand: 68,
-        minDemand: 12,
-        maxDemand: 130,
-        avgInventory: 355,
-        defaultPrice: 349,
-        competitorPrice: 380,
-        activePromotionRate: 22,
-        festivalDemandLift: 8,
-        status: 'SLOW_MOVING',
-      },
-    ];
+    });
+    return this.serialize(product);
+  }
+
+  async setActive(id: string, active: boolean) {
+    await this.getProduct(id);
+    const product = await this.prisma.product.update({
+      where: { id },
+      data: { active },
+    });
+    return this.serialize(product);
   }
 }

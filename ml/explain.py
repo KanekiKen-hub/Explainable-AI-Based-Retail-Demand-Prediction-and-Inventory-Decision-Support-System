@@ -8,6 +8,7 @@ from pathlib import Path
 import pandas as pd
 import joblib
 import shap
+import numpy as np
 from matplotlib import pyplot as plt
 
 
@@ -64,6 +65,14 @@ def save_shap_values(
 
 def plot_shap_summary(shap_values: shap.Explanation, output_path: Path) -> None:
     shap.plots.beeswarm(shap_values, max_display=20, show=False)
+    ax = plt.gca()
+    ax.set_xlabel("SHAP value (impact on predicted demand units)")
+    ax.set_title("Global SHAP Summary - 300 Chronological Test Observations")
+    plt.suptitle(
+        "Approximate TreeExplainer; not a full 15,200-row test-set explanation",
+        y=1.02,
+        fontsize=10,
+    )
     plt.tight_layout()
     plt.savefig(output_path, dpi=300)
     plt.close()
@@ -73,9 +82,35 @@ def plot_shap_feature_importance(
     shap_values: shap.Explanation, output_path: Path
 ) -> None:
     shap.plots.bar(shap_values, max_display=20, show=False)
+    ax = plt.gca()
+    ax.set_xlabel("Mean absolute SHAP value (demand units)")
+    ax.set_title("Global Mean Absolute SHAP - 300 Chronological Test Observations")
+    plt.suptitle(
+        "Approximate TreeExplainer; not a full 15,200-row test-set explanation",
+        y=1.02,
+        fontsize=10,
+    )
     plt.tight_layout()
     plt.savefig(output_path, dpi=300)
     plt.close()
+
+
+def save_mean_absolute_importance(
+    shap_values: shap.Explanation,
+    feature_names: list[str],
+    output_path: Path,
+) -> None:
+    values = np.asarray(shap_values.values)
+    if values.ndim == 3:
+        values = values[..., 0] if values.shape[-1] == 1 else values.mean(axis=-1)
+    mean_absolute = np.mean(np.abs(values), axis=0)
+    importance = pd.DataFrame(
+        {
+            "feature": feature_names,
+            "mean_absolute_shap": mean_absolute,
+        }
+    ).sort_values("mean_absolute_shap", ascending=False)
+    importance.to_csv(output_path, index=False)
 
 
 def plot_shap_waterfall_sample(
@@ -105,16 +140,17 @@ def main() -> None:
     X_test, _, _, feature_names = load_data(PROJECT_ROOT)
     X_test = X_test.loc[:, feature_names]
 
-    # Exact SHAP is expensive for this forest, so keep offline artifacts to a small,
-    # deterministic test subset while using real contributions from the trained model.
-    selected_rows = min(10, len(X_test))
+    # Use an evenly distributed subset across the chronological test set.
+    # This avoids an arbitrary first-row sample while keeping exact SHAP bounded.
+    selected_rows = min(300, len(X_test))
     if selected_rows == 0:
         raise ValueError("The chronological test set contains no rows to explain.")
-    X_explain = X_test.iloc[:selected_rows].copy().reset_index(drop=True)
-    sample_index = min(5, selected_rows - 1)
+    selected_indices = np.linspace(0, len(X_test) - 1, selected_rows, dtype=int)
+    X_explain = X_test.iloc[selected_indices].copy().reset_index(drop=True)
+    sample_index = min(selected_rows // 2, selected_rows - 1)
 
     explainer = shap.TreeExplainer(model)
-    shap_values = explainer(X_explain)
+    shap_values = explainer(X_explain, approximate=True)
 
     save_shap_values(
         shap_values, feature_names, RESULTS_DIR / "shap_values.csv"
@@ -123,15 +159,38 @@ def main() -> None:
     plot_shap_feature_importance(
         shap_values, GRAPHS_DIR / "shap_feature_importance.png"
     )
+    save_mean_absolute_importance(
+        shap_values,
+        feature_names,
+        RESULTS_DIR / "presentation_assets" / "shap_feature_importance_ranked.csv",
+    )
     plot_shap_waterfall_sample(
         shap_values, sample_index, GRAPHS_DIR / "shap_waterfall_sample.png"
     )
+    sample_metadata = {
+        "sample_strategy": "Evenly distributed indices across chronological test rows",
+        "test_row_count": int(len(X_test)),
+        "selected_row_count": int(len(X_explain)),
+        "selected_test_indices": selected_indices.tolist(),
+        "sample_index_within_explanation": int(sample_index),
+        "feature_count": int(len(feature_names)),
+        "model": "RandomForestRegressor",
+        "split": "chronological 80/20",
+        "method": "TreeExplainer approximate=True",
+        "scope": "300 evenly distributed observations from the chronological held-out test split",
+        "approximation": "SHAP values use approximate=True and do not represent exact full-test-set importance",
+        "not_causal": True,
+    }
+    with (RESULTS_DIR / "shap_global_sample_metadata.json").open(
+        "w", encoding="utf-8"
+    ) as handle:
+        json.dump(sample_metadata, handle, indent=2)
 
     print(f"Saved SHAP values to: {RESULTS_DIR / 'shap_values.csv'}")
     print(f"Saved SHAP summary plot to: {GRAPHS_DIR / 'shap_summary.png'}")
     print(f"Saved SHAP feature importance plot to: {GRAPHS_DIR / 'shap_feature_importance.png'}")
     print(f"Saved waterfall sample plot to: {GRAPHS_DIR / 'shap_waterfall_sample.png'}")
-    print(f"Deterministic SHAP subset size: {len(X_explain)} rows")
+    print(f"Representative deterministic SHAP subset size: {len(X_explain)} rows")
     print(f"Deterministic waterfall sample index: {sample_index}")
 
 

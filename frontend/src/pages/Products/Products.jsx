@@ -1,15 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
-
 const CATEGORIES = ['All', 'Electronics', 'Clothing', 'Groceries', 'Toys', 'Furniture'];
-const STATUS_LABELS = {
-  HIGH_VELOCITY: { label: 'High Velocity', color: '#10b981', bg: '#ecfdf5', border: '#6ee7b7' },
-  NORMAL: { label: 'Normal', color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' },
-  SLOW_MOVING: { label: 'Slow Moving', color: '#64748b', bg: '#f1f5f9', border: '#cbd5e1' },
-};
 
 function SortIcon({ k, sortKey, sortDir }) {
   return (
@@ -24,70 +18,149 @@ export default function Products() {
   const navigate = useNavigate();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [category, setCategory] = useState('All');
-  const [sortKey, setSortKey] = useState('avgDemand');
-  const [sortDir, setSortDir] = useState('desc');
+  const [sortKey, setSortKey] = useState('id');
+  const [sortDir, setSortDir] = useState('asc');
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const retryLoad = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setReloadTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
-    async function loadData() {
-      setLoading(true);
+    let cancelled = false;
+    async function fetchProducts() {
       const res = await api.getProducts();
+      if (cancelled) return;
       if (res.success) {
-        setProducts(res.data);
+        setProducts(Array.isArray(res.data) ? res.data : []);
+      } else {
+        setError(res.error || 'Unable to load product catalog from database.');
       }
       setLoading(false);
     }
-    loadData();
-  }, []);
+    fetchProducts();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadTick]);
 
   const handleSort = (key) => {
     if (sortKey === key) {
-      setSortDir(d => d === 'asc' ? 'desc' : 'asc');
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortKey(key);
-      setSortDir('desc');
+      setSortDir('asc');
     }
   };
 
   const filtered = products
-    .filter(p => {
+    .filter((p) => {
       const matchesCat = category === 'All' || p.category === category;
+      const q = search.toLowerCase();
       const matchesSearch =
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        p.id.toLowerCase().includes(search.toLowerCase()) ||
-        p.category.toLowerCase().includes(search.toLowerCase());
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.sku || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q);
       return matchesCat && matchesSearch;
     })
     .sort((a, b) => {
-      const av = a[sortKey], bv = b[sortKey];
-      if (typeof av === 'number') return sortDir === 'asc' ? av - bv : bv - av;
-      return sortDir === 'asc' ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+      const av = a[sortKey];
+      const bv = b[sortKey];
+      if (av === null || av === undefined) return 1;
+      if (bv === null || bv === undefined) return -1;
+      if (typeof av === 'number' && typeof bv === 'number') {
+        return sortDir === 'asc' ? av - bv : bv - av;
+      }
+      if (typeof av === 'boolean' && typeof bv === 'boolean') {
+        return sortDir === 'asc' ? Number(av) - Number(bv) : Number(bv) - Number(av);
+      }
+      return sortDir === 'asc'
+        ? String(av).localeCompare(String(bv))
+        : String(bv).localeCompare(String(av));
     });
 
   if (loading) return <LoadingSpinner message="Loading product catalog..." />;
 
-  const highVelocity = products.filter(p => p.status === 'HIGH_VELOCITY').length;
-  const totalAvgDemand = products.length > 0 ? Math.round(products.reduce((s, p) => s + p.avgDemand, 0) / products.length) : 0;
+  if (error) {
+    return (
+      <div className="page-container">
+        <div
+          style={{
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            borderRadius: '12px',
+            padding: '24px',
+            marginTop: '24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 700, color: '#b91c1c', marginBottom: '4px' }}>
+              Failed to Load Products
+            </div>
+            <div style={{ fontSize: '13.5px', color: '#64748b' }}>{error}</div>
+          </div>
+          <button
+            type="button"
+            onClick={retryLoad}
+            style={{
+              padding: '8px 16px',
+              borderRadius: '8px',
+              border: '1px solid #fca5a5',
+              background: '#ffffff',
+              color: '#b91c1c',
+              fontWeight: 600,
+              fontSize: '13px',
+              cursor: 'pointer',
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const activeCount = products.filter((p) => p.active !== false).length;
+  const distinctCategories = new Set(products.map((p) => p.category)).size;
+  const avgPrice =
+    products.length > 0
+      ? (products.reduce((sum, p) => sum + Number(p.unitPrice ?? p.defaultPrice ?? 0), 0) / products.length).toFixed(2)
+      : '0.00';
 
   return (
     <div className="page-container">
       {/* Summary Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginBottom: '24px' }}>
         {[
-          { label: 'Total SKUs', value: products.length, unit: 'products', color: '#2563eb' },
-          { label: 'High Velocity', value: highVelocity, unit: 'SKUs', color: '#10b981' },
-          { label: 'Avg Demand', value: totalAvgDemand, unit: 'units', color: '#0d9488' },
-          { label: 'Categories', value: 5, unit: 'product lines', color: '#8b5cf6' },
+          { label: 'Total SKUs', value: products.length, unit: 'catalog records', color: '#2563eb' },
+          { label: 'Active SKUs', value: activeCount, unit: 'enabled for forecasting', color: '#10b981' },
+          { label: 'Avg Catalog Price', value: `$${avgPrice}`, unit: 'unit price', color: '#0d9488' },
+          { label: 'Categories', value: distinctCategories, unit: 'product lines', color: '#8b5cf6' },
         ].map((stat) => (
-          <div key={stat.label} style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            padding: '16px 18px',
-            boxShadow: 'var(--shadow-xs)',
-          }}>
-            <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#94a3b8', marginBottom: '6px' }}>{stat.label}</div>
+          <div
+            key={stat.label}
+            style={{
+              background: '#ffffff',
+              border: '1px solid #e2e8f0',
+              borderRadius: '10px',
+              padding: '16px 18px',
+              boxShadow: 'var(--shadow-xs)',
+            }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#94a3b8', marginBottom: '6px' }}>
+              {stat.label}
+            </div>
             <div style={{ fontSize: '22px', fontWeight: 800, color: stat.color }}>{stat.value}</div>
             <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>{stat.unit}</div>
           </div>
@@ -117,23 +190,25 @@ export default function Products() {
               {cat}
               {cat !== 'All' && (
                 <span style={{ marginLeft: '5px', opacity: 0.7 }}>
-                  ({products.filter(p => p.category === cat).length})
+                  ({products.filter((p) => p.category === cat).length})
                 </span>
               )}
             </button>
           ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '8px',
-            padding: '8px 12px',
-            width: '220px',
-          }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '8px',
+              padding: '8px 12px',
+              width: '220px',
+            }}
+          >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" />
             </svg>
@@ -159,95 +234,122 @@ export default function Products() {
               <th style={{ cursor: 'pointer' }} onClick={() => handleSort('id')}>
                 Product <SortIcon k="id" sortKey={sortKey} sortDir={sortDir} />
               </th>
+              <th style={{ cursor: 'pointer' }} onClick={() => handleSort('sku')}>
+                SKU <SortIcon k="sku" sortKey={sortKey} sortDir={sortDir} />
+              </th>
               <th style={{ cursor: 'pointer' }} onClick={() => handleSort('category')}>
                 Category <SortIcon k="category" sortKey={sortKey} sortDir={sortDir} />
               </th>
-              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('avgDemand')}>
-                Avg Demand <SortIcon k="avgDemand" sortKey={sortKey} sortDir={sortDir} />
+              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('unitPrice')}>
+                Unit Price <SortIcon k="unitPrice" sortKey={sortKey} sortDir={sortDir} />
               </th>
-              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('avgInventory')}>
-                Avg Inventory <SortIcon k="avgInventory" sortKey={sortKey} sortDir={sortDir} />
+              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('competitorPrice')}>
+                Competitor Price <SortIcon k="competitorPrice" sortKey={sortKey} sortDir={sortDir} />
               </th>
-              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('defaultPrice')}>
-                Price <SortIcon k="defaultPrice" sortKey={sortKey} sortDir={sortDir} />
+              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('predictionDefaultPrice')}>
+                Forecast Default <SortIcon k="predictionDefaultPrice" sortKey={sortKey} sortDir={sortDir} />
               </th>
-              <th style={{ cursor: 'pointer', textAlign: 'right' }} onClick={() => handleSort('activePromotionRate')}>
-                Promo Rate <SortIcon k="activePromotionRate" sortKey={sortKey} sortDir={sortDir} />
+              <th style={{ cursor: 'pointer' }} onClick={() => handleSort('active')}>
+                Status <SortIcon k="active" sortKey={sortKey} sortDir={sortDir} />
               </th>
-              <th style={{ textAlign: 'right' }}>Competitor</th>
-              <th>Status</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {products.length === 0 ? (
               <tr>
-                <td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                  No products found in the database.
+                </td>
+              </tr>
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
                   No products match your filters.
                 </td>
               </tr>
             ) : (
               filtered.map((p) => {
-                const st = STATUS_LABELS[p.status];
-                const priceDiff = p.defaultPrice - p.competitorPrice;
+                const unitPrice = Number(p.unitPrice ?? p.defaultPrice ?? 0);
+                const compPrice = p.competitorPrice !== null && p.competitorPrice !== undefined
+                  ? Number(p.competitorPrice)
+                  : null;
+                const priceDiff = compPrice !== null ? unitPrice - compPrice : null;
+                const isActive = p.active !== false;
                 return (
                   <tr
                     key={p.id}
                     onClick={() => navigate(`/products/${p.id}`)}
                     style={{ cursor: 'pointer' }}
-                    onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
-                    onMouseLeave={e => e.currentTarget.style.background = ''}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = '')}
                   >
                     <td>
                       <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '13.5px' }}>{p.name}</div>
                       <div style={{ fontSize: '11px', color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>{p.id}</div>
                     </td>
+                    <td style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: '#475569' }}>
+                      {p.sku}
+                    </td>
                     <td>
-                      <span style={{
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        padding: '3px 8px',
-                        borderRadius: '4px',
-                        background: '#eff6ff',
-                        color: '#1d4ed8',
-                      }}>{p.category}</span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>{p.avgDemand}</span>
-                      <span style={{ fontSize: '11px', color: '#94a3b8', marginLeft: '3px' }}>u</span>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: '#475569' }}>{p.avgInventory}</span>
-                      <span style={{ fontSize: '11px', color: '#94a3b8', marginLeft: '3px' }}>u</span>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          background: '#eff6ff',
+                          color: '#1d4ed8',
+                        }}
+                      >
+                        {p.category}
+                      </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#0f172a' }}>
-                        ${Number(p.defaultPrice).toLocaleString()}
+                        ${unitPrice.toLocaleString()}
                       </span>
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: '#475569' }}>{p.activePromotionRate}%</span>
+                      {compPrice !== null ? (
+                        <div>
+                          <div style={{ fontFamily: 'var(--font-mono)', color: '#475569' }}>
+                            ${compPrice.toLocaleString()}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              color: priceDiff <= 0 ? '#10b981' : '#ef4444',
+                            }}
+                          >
+                            {priceDiff <= 0
+                              ? `$${Math.abs(priceDiff).toFixed(2)} under`
+                              : `$${priceDiff.toFixed(2)} above`}
+                          </div>
+                        </div>
+                      ) : (
+                        <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
+                      )}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <span style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: priceDiff <= 0 ? '#10b981' : '#ef4444',
-                      }}>
-                        {priceDiff <= 0
-                          ? `$${Math.abs(priceDiff).toFixed(2)} under`
-                          : `$${priceDiff.toFixed(2)} above`}
-                      </span>
+                    <td style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', color: '#475569' }}>
+                      {p.predictionDefaultPrice !== null && p.predictionDefaultPrice !== undefined
+                        ? `$${Number(p.predictionDefaultPrice).toFixed(2)}`
+                        : '—'}
                     </td>
                     <td>
-                      <span style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        padding: '3px 8px',
-                        borderRadius: '4px',
-                        background: st.bg,
-                        color: st.color,
-                        border: `1px solid ${st.border}`,
-                      }}>{st.label}</span>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          padding: '3px 8px',
+                          borderRadius: '4px',
+                          background: isActive ? '#ecfdf5' : '#f1f5f9',
+                          color: isActive ? '#10b981' : '#64748b',
+                          border: `1px solid ${isActive ? '#6ee7b7' : '#cbd5e1'}`,
+                        }}
+                      >
+                        {isActive ? 'Active' : 'Inactive'}
+                      </span>
                     </td>
                   </tr>
                 );

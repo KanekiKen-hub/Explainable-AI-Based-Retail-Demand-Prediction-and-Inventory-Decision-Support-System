@@ -1,4 +1,5 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
+import { GetStatsQueryDto } from './dto/get-stats-query.dto.js';
 import { StatsService } from './stats.service.js';
 import type { DashboardStats } from './stats.service.js';
 
@@ -7,7 +8,7 @@ export class StatsController {
   constructor(private readonly statsService: StatsService) {}
 
   @Get()
-  getStats(): DashboardStats {
-    return this.statsService.getStats();
+  getStats(@Query() query: GetStatsQueryDto): Promise<DashboardStats> {
+    return this.statsService.getStats(query);
   }
 }
